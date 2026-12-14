@@ -1,4 +1,5 @@
 import { MAX_CURRENT_A, POLL_SEC, VOLTAGE_V } from '../../config/rules.js';
+
 import { nextEquipment } from '../../shared/utils/status.util.js';
 import { alertsService } from '../alerts/alerts.service.js';
 import { deviceRepository } from '../device/device.repository.js';
@@ -10,7 +11,10 @@ function energyDeltaWh(state, input, now) {
   if (!state || state.bootId !== input.bootId) return 0;
 
   const diff = input.totalWh - state.totalWh;
-  const maxWh = MAX_CURRENT_A * VOLTAGE_V * ((now - state.at) / HOUR_MS);
+
+  const elapsedHours = (now - state.at) / HOUR_MS;
+
+  const maxWh = MAX_CURRENT_A * VOLTAGE_V * elapsedHours;
 
   return diff > 0 && diff <= maxWh ? diff : 0;
 }
@@ -18,7 +22,9 @@ function energyDeltaWh(state, input, now) {
 async function getCommand(deviceId, now) {
   const device = await deviceRepository.get(deviceId);
 
-  await deviceRepository.update(deviceId, { lastSeenAt: now });
+  await deviceRepository.update(deviceId, {
+    lastSeenAt: now,
+  });
 
   const claimed = Boolean(device.ownerUid);
 
@@ -31,15 +37,24 @@ async function getCommand(deviceId, now) {
 
 async function telemetry(deviceId, input, now) {
   const device = await deviceRepository.get(deviceId);
+
   const claimed = Boolean(device.ownerUid);
+
   const base = `devices/${deviceId}`;
+
+  const currentValid = input.currentValid !== false;
+
+  const currentA = currentValid ? input.currentA : 0;
+
   const sensors = {
-    currentA: input.currentA,
+    currentA,
+    currentValid,
     lightRaw: input.lightRaw,
     presence: input.presence,
     updatedAt: now,
   };
-  const equipment = nextEquipment(device.equipment, input.currentA);
+
+  const equipment = nextEquipment(device.equipment, currentA, currentValid);
 
   const updates = {
     [`${base}/lastSeenAt`]: now,
@@ -64,11 +79,22 @@ async function telemetry(deviceId, input, now) {
   if (claimed) {
     const wh = energyDeltaWh(device.energyState, input, now);
 
-    if (wh > 0) await energyRepository.addWh(deviceId, now, wh);
+    if (wh > 0) {
+      await energyRepository.addWh(deviceId, now, wh);
+    }
   }
 
   await alertsService
-    .evaluateDevice(deviceId, { ...device, lastSeenAt: now, sensors, equipment }, now)
+    .evaluateDevice(
+      deviceId,
+      {
+        ...device,
+        lastSeenAt: now,
+        sensors,
+        equipment,
+      },
+      now,
+    )
     .catch((error) => console.error(error));
 
   return {
@@ -77,4 +103,7 @@ async function telemetry(deviceId, input, now) {
   };
 }
 
-export const iotService = { getCommand, telemetry };
+export const iotService = {
+  getCommand,
+  telemetry,
+};

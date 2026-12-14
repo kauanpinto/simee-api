@@ -12,7 +12,9 @@ export const ALERT_MESSAGES = {
 export function evaluateAlerts({ settings, sensors, equipment, online, todayKwh, now }) {
   const alerts = [];
 
-  if (!online) alerts.push('offline');
+  if (!online) {
+    alerts.push('offline');
+  }
 
   if (settings.alerts.highUsage && todayKwh > settings.highUsageKwhDay) {
     alerts.push('highUsage');
@@ -23,13 +25,20 @@ export function evaluateAlerts({ settings, sensors, equipment, online, todayKwh,
   }
 
   if (!isWithinSchedule(settings.schedule, now)) {
-    if (settings.alerts.outsideSchedule) alerts.push('outsideSchedule');
+    if (settings.alerts.outsideSchedule) {
+      alerts.push('outsideSchedule');
+    }
 
     return alerts;
   }
 
-  if (settings.alerts.absence && !sensors.presence) alerts.push('absence');
-  if (settings.alerts.dark && sensors.lightRaw >= LIGHT_DARK_RAW) alerts.push('dark');
+  if (settings.alerts.absence && !sensors.presence) {
+    alerts.push('absence');
+  }
+
+  if (settings.alerts.dark && sensors.lightRaw <= LIGHT_DARK_RAW) {
+    alerts.push('dark');
+  }
 
   return alerts;
 }

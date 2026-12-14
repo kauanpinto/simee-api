@@ -34,33 +34,60 @@ async function readDevice(id, parts) {
     { length: 24 },
     (_, hour) => hourlyWh[String(hour).padStart(2, '0')] ?? 0,
   );
+
   const todayWh = hours.reduce((sum, wh) => sum + wh, 0);
 
-  return { id, device, hours, todayWh, monthKwh: monthWh / 1000 };
+  return {
+    id,
+    device,
+    hours,
+    todayWh,
+    monthKwh: monthWh / 1000,
+  };
 }
 
 function buildView({ id, device, hours, todayWh, monthKwh }, cost, now) {
   const settings = pickSettings(device.settings);
-  const sensors = device.sensors ?? { currentA: 0, lightRaw: 0, presence: false };
+
+  const sensors = device.sensors ?? {
+    currentA: 0,
+    currentValid: false,
+    lightRaw: 0,
+    presence: false,
+  };
+
   const online = isOnline(device.lastSeenAt, now);
-  const equipment = online ? (device.equipment ?? 'off') : 'unknown';
+
+  const currentValid = online && sensors.currentValid !== false;
+
+  const equipment = !online ? 'unknown' : currentValid ? (device.equipment ?? 'off') : 'unknown';
 
   return {
     id,
     name: device.name ?? id,
     online,
     lastSeenAt: device.lastSeenAt ?? null,
+
     equipment,
-    powerW: online ? powerW(sensors.currentA) : 0,
+
+    currentValid,
+
+    powerW: currentValid ? powerW(sensors.currentA) : 0,
+
     presence: online ? sensors.presence : null,
+
     lightRaw: online ? sensors.lightRaw : null,
+
     relay: relayView(device.relay),
+
     energy: {
       todayWh: round(todayWh, 1),
       hourlyWh: hours,
       monthKwh: round(monthKwh, 3),
     },
+
     cost,
+
     alerts: evaluateAlerts({
       settings,
       sensors,
@@ -74,13 +101,19 @@ function buildView({ id, device, hours, todayWh, monthKwh }, cost, now) {
 
 async function getDashboard(uid, now) {
   const parts = localParts(now);
+
   const tariff = env.TARIFF_FALLBACK_BRL_KWH;
+
   const profile = await profileRepository.get(uid);
+
   const freeKwh = profile.benefit ? env.BENEFIT_FREE_KWH_MONTH : 0;
+
   const ids = await deviceRepository.listOwnedIds(uid);
+
   const records = (await Promise.all(ids.map((id) => readDevice(id, parts)))).filter(Boolean);
 
   const totalMonthKwh = records.reduce((sum, record) => sum + record.monthKwh, 0);
+
   const totalProjectedKwh =
     parts.dayOfMonth > 1 ? (totalMonthKwh / parts.dayOfMonth) * daysInMonth(parts.month) : null;
 
@@ -93,6 +126,7 @@ async function getDashboard(uid, now) {
 
   const devices = records.map((record) => {
     const monthBRL = shareOf(bill.monthBRL, record.monthKwh, totalMonthKwh);
+
     const projectedBRL =
       bill.projectedBRL === null
         ? null
@@ -111,19 +145,24 @@ async function getDashboard(uid, now) {
   return {
     tariffBRL: tariff,
     generatedAt: now,
+
     benefit: {
       active: profile.benefit,
       freeKwhMonth: freeKwh,
       appliedKwh: round(bill.freeKwhApplied, 3),
     },
+
     total: {
       monthKwh: round(totalMonthKwh, 3),
       billableKwh: round(bill.billableKwh, 3),
       monthBRL: round(bill.monthBRL, 2),
       projectedBRL: bill.projectedBRL === null ? null : round(bill.projectedBRL, 2),
     },
+
     devices,
   };
 }
 
-export const dashboardService = { getDashboard };
+export const dashboardService = {
+  getDashboard,
+};
